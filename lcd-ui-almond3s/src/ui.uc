@@ -5003,15 +5003,39 @@ function sms_clean(t) {
     return t;
 }
 
+// Непрочитанные из зеркала по ключу строки ящика («отправитель|время»):
+// у 5gmodem ключ длиннее, с хешем текста в конце, поэтому сопоставляем по
+// первым двум частям. Значение - то, что нужно для отметки: полный ключ и модем.
+function sms_unread() {
+    let u = {};
+    let l = st.data?.sms_list;
+    if (type(l) == "array")
+        for (let m in l) {
+            if (!m?.key) continue;
+            let p = split(m.key, "|");
+            let k = length(p) >= 3 ? join("|", slice(p, 0, length(p) - 1)) : m.key;
+            u[k] = { key: m.key, modem: m.modem ?? "" };
+        }
+    return u;
+}
+
 // «Открыл - значит прочитал»: ровно так делает страница «Входящие» в 5gmodem
 // (readsms.js, обработчик клика по карточке). Учёт общий - тот же seen-add, что
 // у страницы и у Telegram-бота, поэтому конвертик гаснет сразу и одинаково
 // везде. SMS_MODEM обязателен: у каждого модема свой файл прочитанных.
+//
+// Ключ и модем берём у непрочитанного из зеркала, а не у строки ящика: у
+// ящика ключ «отправитель|время», а 5gmodem (с 2.6.0) учитывает прочитанное
+// по «отправитель|время|хеш текста» и в своём файле на модем. С ключом ящика
+// отметка уходила мимо, и конвертик не гас. Нет такого в непрочитанных -
+// отмечать нечего.
 function sms_mark_read(m) {
     if (!m?.key || !fs.stat("/usr/share/5gmodem/smsbridge.sh")) return;
+    let u = sms_unread()[m.key];
+    if (!u) return;
     let q = function(v) { return "'" + replace(v ?? "", "'", "'\\''") + "'"; };
     system(sprintf("SMS_MODEM=%s /usr/share/5gmodem/smsbridge.sh seen-add %s >/dev/null 2>&1 &",
-                   q(m.modem ?? ""), q(m.key)));
+                   q(u.modem ?? ""), q(u.key)));
 }
 
 // Хранилище мост берёт из аргумента, а не из настроек: без него sms_tool
@@ -5085,14 +5109,6 @@ function sms_short_time(t) {
         int(+d[2]) == now.mday)
         return substr(p[1], 0, 5);
     return sprintf("%s.%s", d[2], d[1]);
-}
-
-function sms_unread() {
-    let u = {};
-    let l = st.data?.sms_list;
-    if (type(l) == "array")
-        for (let m in l) if (m?.key) u[m.key] = true;
-    return u;
 }
 
 // Части мультипарта приходят отдельными записями с общим отправителем и
